@@ -424,7 +424,109 @@ elif page == '상품 분석':
 elif page == '고객 분석':
 
     st.header('고객 분석')
-    st.info('추후 수업에서 작성 예정입니다.')
+    st.caption('고객 구매 및 연령대별 매출 분석')
+
+
+    ### 고객 데이터 조회
+
+    # CASE WHEN을 이용하여 고객의 연령대를 분류
+    # users와 order_items 테이블을 결합
+
+    query4_1 = f'''
+        SELECT
+            u.id AS user_id,
+            oi.order_id,
+            u.country,
+            u.gender,
+            CASE
+                WHEN u.age IS NULL THEN '미확인'
+                WHEN u.age < 20 THEN '10대 이하'
+                WHEN u.age < 30 THEN '20대'
+                WHEN u.age < 40 THEN '30대'
+                WHEN u.age < 50 THEN '40대'
+                ELSE '50대 이상'
+            END AS age_group,
+            oi.sale_price
+        FROM `bigquery-public-data.thelook_ecommerce.users` u
+        JOIN `bigquery-public-data.thelook_ecommerce.order_items` oi
+            ON u.id = oi.user_id
+        WHERE oi.status = 'Complete'
+            AND DATE(oi.created_at)
+                BETWEEN '{start_date}' AND '{end_date}'
+    '''
+
+    df4 = run_query(query4_1)
+
+    if df4.empty:
+        st.info('선택한 기간의 데이터가 없습니다.')
+
+    else:
+
+        ### 고객 데이터 미리보기
+
+        st.subheader('고객 데이터')
+        st.dataframe(df4, hide_index=True)
+
+
+        ### 고객별 주문 횟수 계산
+
+        # 고객별 중복을 제외한 주문 수
+        user_orders = df4.groupby('user_id')['order_id'].nunique()
+
+        # 전체 구매 고객 수
+        total_user = user_orders.count()
+
+        # 2회 이상 구매한 고객 수
+        repeat_user = (user_orders > 1).sum()
+
+
+        ### 재구매율 계산
+
+        # 0으로 나누는 오류 방지
+        if total_user > 0:
+            repeat_rate = repeat_user / total_user
+        else:
+            repeat_rate = 0
+
+
+        ### 고객 구매 KPI 표시
+
+        st.subheader('고객 구매 분석')
+
+        c4_1, c4_2, c4_3 = st.columns(3)
+
+        c4_1.metric(
+            '총 구매 고객',
+            f'{total_user:,}명'
+        )
+
+        c4_2.metric(
+            '2회 이상 구매 고객',
+            f'{repeat_user:,}명'
+        )
+
+        c4_3.metric(
+            '재구매 비율',
+            f'{repeat_rate:.1%}'
+        )
+
+        st.divider()
+
+
+        ### 연령대별 매출 분석
+
+        user_age_group = (
+            df4.groupby('age_group')['sale_price'].sum()
+        )
+
+        st.subheader('연령대별 매출')
+
+        st.dataframe(user_age_group)
+
+        # Series의 인덱스는 X축,
+        # 데이터 값은 Y축으로 사용된다.
+
+        st.bar_chart(user_age_group)
 
 
 
@@ -442,11 +544,66 @@ elif page == '구매 분석':
 elif page == '주문/배송 분석':
 
     st.header('주문/배송 분석')
-    st.info('추후 수업에서 작성 예정입니다.')
+    st.caption('주문일부터 배송 완료일까지의 기간 분석')
+
+
+    ### 배송 기간 조회
+
+    # DATE_DIFF() : 날짜의 차이를 계산
+    # +1 : 주문 당일을 포함하여 계산
+
+    query6_1 = f'''
+        SELECT
+            DATE_DIFF(
+                DATE(delivered_at),
+                DATE(created_at),
+                DAY
+            ) + 1 AS dday
+        FROM `bigquery-public-data.thelook_ecommerce.orders`
+        WHERE status = 'Complete'
+            AND delivered_at IS NOT NULL
+            AND DATE(created_at)
+                BETWEEN '{start_date}' AND '{end_date}'
+    '''
+
+    df6_1 = run_query(query6_1)
+
+    if df6_1.empty:
+        st.info('선택한 기간의 데이터가 없습니다.')
+
+    else:
+
+        ### 배송 기간 계산
+
+        min_delivery = df6_1['dday'].min()
+        max_delivery = df6_1['dday'].max()
+        avg_delivery = df6_1['dday'].mean()
+
+
+        ### 배송 KPI 표시
+
+        st.subheader('배송 기간 분석')
+
+        c6_1, c6_2, c6_3 = st.columns(3)
+
+        c6_1.metric(
+            '최소 배송일',
+            f'{min_delivery}일'
+        )
+
+        c6_2.metric(
+            '최대 배송일',
+            f'{max_delivery}일'
+        )
+
+        c6_3.metric(
+            '평균 배송일',
+            f'{avg_delivery:.1f}일'
+        )
 
 
 
 ## 11. 예외 처리
 
 else:
-    st.error('잘못된 선택입니다.') 
+    st.error('잘못된 선택입니다.')
